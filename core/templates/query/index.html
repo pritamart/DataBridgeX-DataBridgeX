@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block content %}
+  <h3>Query Editor</h3>
+  <form class="card card-body shadow-sm">
+    <div class="row g-2">
+      <div class="col-md-4">
+        <label class="form-label">Connection</label>
+        <select class="form-select">
+          {% for c in connections %}<option value="{{ c.id }}">{{ c.name }} ({{ c.connector_type }})</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="mt-2">
+      <label class="form-label">Query</label>
+      <textarea class="form-control" rows="8" placeholder="SELECT * FROM table_name LIMIT 10;"></textarea>
+    </div>
+    <button class="btn btn-primary mt-3" type="button" disabled>Run (enabled in Step 3)</button>
+  </form>
+{% endblock %}

@@ -1,0 +1,197 @@
+{% extends 'base.html' %}
+{% block content %}
+{% if user.is_authenticated %}
+<h3>Quick Test Connection</h3>
+
+<form id="connection-form" class="card card-body shadow-sm position-relative">
+  {% csrf_token %}
+
+  <!-- Loader -->
+  <div id="loader" class="d-none position-absolute top-50 start-50 translate-middle">
+    <div class="spinner-border text-primary" role="status">
+      <span class="visually-hidden">Loading...</span>
+    </div>
+  </div>
+
+  <div class="row g-2">
+    <div class="col-md-6">
+      <label class="form-label">Connection Name</label>
+      <input type="text" name="name" class="form-control" />
+    </div>
+    <div class="col-md-6">
+      <label class="form-label">Connector</label>
+      <select name="connector_type" id="connectorSelect" class="form-select" onchange="toggleFields()">
+        <option value="MySQL">MySQL</option>
+        <option value="Postgres">Postgres</option>
+        <option value="MongoDB">MongoDB</option>
+        <option value="CSV">CSV Files</option>
+        <option value="JSON">JSON Files</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- SQL -->
+  <div id="sqlFields" class="mt-2">
+    <div class="row g-2">
+      <div class="col-md-6">
+        <label>Host</label>
+        <input type="text" name="host" class="form-control" value="127.0.0.1" />
+      </div>
+      <div class="col-md-6">
+        <label>Port</label>
+        <input type="number" name="port" id="portInput" class="form-control" value="3306" />
+      </div>
+    </div>
+    <div class="row g-2 mt-1">
+      <div class="col-md-6">
+        <label>Database</label>
+        <input type="text" name="database" class="form-control" />
+      </div>
+      <div class="col-md-6">
+        <label>Username</label>
+        <input type="text" name="username" class="form-control" />
+      </div>
+    </div>
+    <div class="row g-2 mt-1">
+      <div class="col-md-6">
+        <label>Password</label>
+        <input type="password" name="password" class="form-control" />
+      </div>
+    </div>
+  </div>
+
+  <!-- MongoDB -->
+  <div id="mongoFields" class="mt-2" style="display:none;">
+    <div class="row g-2">
+      <div class="col-md-6">
+        <label>Host</label>
+        <input type="text" name="mongo_host" class="form-control" value="127.0.0.1" />
+      </div>
+      <div class="col-md-6">
+        <label>Port</label>
+        <input type="number" name="mongo_port" class="form-control" value="27017" />
+      </div>
+    </div>
+    <div class="row g-2 mt-1">
+      <div class="col-md-6">
+        <label>Database</label>
+        <input type="text" name="mongo_database" class="form-control" />
+      </div>
+      <div class="col-md-6">
+        <label>Username</label>
+        <input type="text" name="mongo_username" class="form-control" />
+      </div>
+    </div>
+    <div class="row g-2 mt-1">
+      <div class="col-md-6">
+        <label>Password</label>
+        <input type="password" name="mongo_password" class="form-control" />
+      </div>
+    </div>
+  </div>
+
+  <!-- File -->
+  <div id="fileField" class="mt-2" style="display:none;">
+    <label id="fileLabel">File Path</label>
+    <input type="text" name="url" id="fileUrl" class="form-control" placeholder="C:/Users/Me/Desktop/data.csv" />
+  </div>
+
+  <button type="button" class="btn btn-secondary mt-3 w-100" onclick="testConn()">
+    <i class="fas fa-plug"></i> Test Connection
+  </button>
+  <div id="testResult" class="mt-2"></div>
+</form>
+
+<!-- Toast -->
+<div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1100">
+  <div id="toastMsg" class="toast align-items-center text-white border-0" role="alert">
+    <div class="d-flex">
+      <div class="toast-body" id="toastText"></div>
+      <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+    </div>
+  </div>
+</div>
+
+{% else %}
+<p>Please log in to test connections.</p>
+{% endif %}
+
+<script>
+  function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+      const cookies = document.cookie.split(';');
+      for (let i = 0; i < cookies.length; i++) {
+        const cookie = cookies[i].trim();
+        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+          cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+          break;
+        }
+      }
+    }
+    return cookieValue;
+  }
+  const csrftoken = getCookie('csrftoken');
+
+  function toggleFields() {
+    const sel = document.getElementById("connectorSelect").value;
+    document.getElementById("sqlFields").style.display = (sel === "MySQL" || sel === "Postgres") ? "block" : "none";
+    document.getElementById("mongoFields").style.display = (sel === "MongoDB") ? "block" : "none";
+    document.getElementById("fileField").style.display = (sel === "CSV" || sel === "JSON") ? "block" : "none";
+
+    if (sel === "MySQL") document.getElementById("portInput").value = "3306";
+    if (sel === "Postgres") document.getElementById("portInput").value = "5432";
+
+    const fileLabel = document.getElementById("fileLabel");
+    const fileUrl = document.getElementById("fileUrl");
+    if (sel === "CSV") { fileLabel.textContent = "CSV File Path"; fileUrl.placeholder = "C:/Users/Me/Desktop/data.csv"; }
+    if (sel === "JSON") { fileLabel.textContent = "JSON File Path"; fileUrl.placeholder = "C:/Users/Me/Desktop/data.json"; }
+  }
+
+  function showToast(msg, success=true) {
+    const toastEl = document.getElementById("toastMsg");
+    const textEl = document.getElementById("toastText");
+    textEl.innerHTML = success ? `<i class="fas fa-check-circle me-2"></i> ${msg}` : `<i class="fas fa-times-circle me-2"></i> ${msg}`;
+    toastEl.className = "toast align-items-center border-0 text-white " + (success ? "bg-success" : "bg-danger");
+    const toast = new bootstrap.Toast(toastEl);
+    toast.show();
+  }
+
+  function testConn() {
+    const form = document.getElementById("connection-form");
+    const loader = document.getElementById("loader");
+    loader.classList.remove("d-none");
+    const data = new FormData(form);
+    if (document.getElementById("connectorSelect").value === "MongoDB") {
+      data.set("host", data.get("mongo_host") || "");
+      data.set("port", data.get("mongo_port") || "27017");
+      data.set("database", data.get("mongo_database") || "");
+      data.set("username", data.get("mongo_username") || "");
+      data.set("password", data.get("mongo_password") || "");
+    }
+    fetch("{% url 'test_connection' %}", {
+      method: "POST",
+      body: data,
+      headers: { "X-CSRFToken": csrftoken }
+    })
+    .then(r => r.json())
+    .then(res => {
+      setTimeout(() => {
+        loader.classList.add("d-none");
+        showToast(res.message, res.ok);
+        document.getElementById("testResult").innerHTML = res.ok
+          ? `<span class="text-success">${res.message}</span>`
+          : `<span class="text-danger">${res.message}</span>`;
+      }, 3000); // loader for 3 sec
+    })
+    .catch(err => {
+      loader.classList.add("d-none");
+      showToast("Request failed!", false);
+      document.getElementById("testResult").innerHTML =
+        `<span class="text-danger">Request error: ${err}</span>`;
+    });
+  }
+
+  toggleFields();
+</script>
+{% endblock %}

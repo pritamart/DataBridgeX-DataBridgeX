@@ -1,0 +1,288 @@
+{% extends 'base.html' %}
+{% load custom_tags %}
+{% block extrahead %}
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+<link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+<style>
+  .connector-card {
+    border-radius: 12px;
+    color: white;
+    padding: 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: transform 0.2s ease-in-out;
+  }
+  .connector-card:hover {
+    transform: scale(1.05);
+  }
+  .mysql-bg { background: #00618a; color: #fff; }
+  .mssql-bg { background: #f47e27; color: #fff; }
+  .postgres-bg { background: #336791; color: #fff; }
+  .bigquery-bg { background: #4285f4; color: #fff; }
+  .redshift-bg { background: #2a3f5f; color: #fff; }
+  .s3-bg { background: #ff9900; color: #fff; }
+  .snowflake-bg { background: #00c7b1; color: #fff; }
+  .datalake-bg { background: #ff4f00; color: #fff; }
+  .hubspot-bg { background: #ff7a59; color: #fff; }
+  .dynamodb-bg { background: #4053d6; color: #fff; }
+  .mongodb-bg { background: #13aa52; color: #fff; }
+  .dataverse-bg { background: #0078d4; color: #fff; }
+  .sheets-bg { background: #34a853; color: #fff; }
+  .looker-bg { background: #4285f4; color: #fff; }
+  .json-bg { background: #f1c40f; color: #000; }
+  .csv-bg { background: #e74c3c; color: #fff; }
+  .oracle-bg { background: #ff0000; color: #fff; }
+  .default-bg { background: #6c757d; color: #fff; }
+
+  /* Spinner overlay */
+  #loadingOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.3);
+    z-index: 9999;
+    justify-content: center;
+    align-items: center;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-3">
+  <h3>List of Connectors</h3>
+</div>
+
+<!-- Connector Cards -->
+<div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 g-3">
+  {% for name in connectors %}
+    {% with slug=name|slugify %}
+      <div class="col">
+        <div class="card text-center text-white 
+          {% if name == 'MySQL' %}mysql-bg
+          {% elif name == 'MS SQL Server' %}mssql-bg
+          {% elif name == 'Postgres' %}postgres-bg
+          {% elif name == 'BigQuery' %}bigquery-bg
+          {% elif name == 'Redshift' %}redshift-bg
+          {% elif name == 'Amazon S3' %}s3-bg
+          {% elif name == 'Snowflake' %}snowflake-bg
+          {% elif name == 'AWS Datalake' %}datalake-bg
+          {% elif name == 'Hubspot' %}hubspot-bg
+          {% elif name == 'DynamoDB' %}dynamodb-bg
+          {% elif name == 'MongoDB' %}mongodb-bg
+          {% elif name == 'Microsoft Dataverse' %}dataverse-bg
+          {% elif name == 'Google Sheets' %}sheets-bg
+          {% elif name == 'Looker' %}looker-bg
+          {% elif name == 'JSON Files' %}json-bg
+          {% elif name == 'CSV Files' %}csv-bg
+          {% elif name == 'Oracle' %}oracle-bg
+          {% else %}default-bg{% endif %}
+          shadow-sm rounded-3 p-3">
+          
+          <i class="
+            {% if name == 'MySQL' %}fas fa-database
+            {% elif name == 'MS SQL Server' %}fas fa-server
+            {% elif name == 'Postgres' %}fas fa-book
+            {% elif name == 'BigQuery' %}fas fa-database
+            {% elif name == 'Redshift' %}fas fa-cloud
+            {% elif name == 'Amazon S3' %}fas fa-cloud
+            {% elif name == 'Snowflake' %}fas fa-snowflake
+            {% elif name == 'AWS Datalake' %}fas fa-water
+            {% elif name == 'Hubspot' %}fas fa-users
+            {% elif name == 'DynamoDB' %}fas fa-cogs
+            {% elif name == 'MongoDB' %}fas fa-leaf
+            {% elif name == 'Microsoft Dataverse' %}fas fa-table
+            {% elif name == 'Google Sheets' %}fas fa-file-excel
+            {% elif name == 'Looker' %}fas fa-chart-line
+            {% elif name == 'JSON Files' %}fas fa-code
+            {% elif name == 'CSV Files' %}fas fa-file-csv
+            {% elif name == 'Oracle' %}fas fa-cubes
+            {% else %}fas fa-plug{% endif %}
+            fa-2x mb-2"></i>
+            
+          <h6 class="mb-1">{{ name }}</h6>
+          <small>{{ connector_counts.name|default:"0" }} connections</small>
+        </div>
+      </div>
+    {% endwith %}
+  {% endfor %}
+</div>
+
+<hr class="my-4">
+
+<!-- Add/Edit Connection (Row 1) -->
+<div class="row mb-4">
+  <div class="col-12">
+    <h4>Add / Edit Connection</h4>
+    <form method="post" id="connection-form" class="card card-body shadow-sm">
+      {% csrf_token %}
+      <input type="hidden" id="editing-id" name="editing_id" value="">
+      <div class="row g-2">
+        <div class="col-md-6">
+          <label class="form-label">Connection Name</label>
+          <input type="text" id="connection-name" name="name" class="form-control" />
+        </div>
+        <div class="col-md-6">
+          <label class="form-label">Connector</label>
+          <select name="connector_type" id="connectorSelect" class="form-select" onchange="toggleFields()">
+            <option value="MySQL">MySQL</option>
+            <option value="Postgres">Postgres</option>
+            <option value="CSV">CSV Files</option>
+            <option value="JSON">JSON Files</option>
+            <option value="MongoDB">MongoDB</option>
+            <option value="Oracle">Oracle</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- SQL -->
+      <div id="sqlFields" class="dynamic-fields mt-2">
+        <label>Host</label>
+        <input type="text" id="connection-host" name="host" class="form-control mb-2" value="127.0.0.1" />
+        <label>Port</label>
+        <input type="number" id="connection-port" name="port" class="form-control mb-2" value="3306" />
+        <label>Database</label>
+        <input type="text" id="connection-database" name="database" class="form-control mb-2" />
+        <label>Username</label>
+        <input type="text" id="connection-username" name="username" class="form-control mb-2" />
+        <label>Password</label>
+        <input type="password" id="connection-password" name="password" class="form-control mb-2" />
+      </div>
+
+      <!-- CSV -->
+      <div id="csvField" class="dynamic-fields mt-2" style="display:none;">
+        <label>CSV File Path</label>
+        <input type="text" id="connection-url" name="url" class="form-control" placeholder="C:/Users/Desktop/data.csv" />
+      </div>
+
+      <!-- JSON -->
+      <div id="jsonField" class="dynamic-fields mt-2" style="display:none;">
+        <label>JSON File Path</label>
+        <input type="text" id="connection-url-json" name="url" class="form-control" placeholder="C:/Users/Desktop/data.json" />
+      </div>
+
+      <div class="mt-3">
+        <button type="submit" class="btn btn-primary" id="save-button">Save Connection</button>
+        <button type="button" class="btn btn-success" id="update-button" style="display:none;">Update Connection</button>
+        <button type="button" class="btn btn-secondary" id="clear-button">Clear</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Saved Connections (Row 2) -->
+<div class="row">
+  <div class="col-12">
+    <h4>Saved Connections List</h4>
+    <div class="table-responsive">
+      <table class="table table-striped align-middle border rounded" id="connections-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Owner</th>
+            <th>Created</th>
+            <th>Updated</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in saved %}
+            <tr>
+              <td>{{ c.name }}</td>
+              <td>{{ c.get_connector_type_display }}</td>
+              <td>{{ c.created_by }}</td>
+              <td>{{ c.created_at|date:"Y-m-d H:i" }}</td>
+              <td>{{ c.updated_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                <button class="btn btn-sm btn-outline-primary me-1" onclick="editConnection('{{ c.id }}')"><i class="fas fa-pencil-alt"></i></button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteConnection('{{ c.id }}')"><i class="fas fa-trash"></i></button>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="text-muted">No connections yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Overlay spinner -->
+<div id="loadingOverlay">
+  <div class="spinner-border text-light" role="status"></div>
+</div>
+
+<!-- DataTables Scripts -->
+<script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+<script>
+$(document).ready(function(){
+  $('#connections-table').DataTable({
+    pageLength: 5,
+    lengthMenu: [5,10,20],
+    order: []
+  });
+});
+
+function toggleFields(){
+  const val = document.getElementById("connectorSelect").value;
+  document.getElementById("sqlFields").style.display = ['MySQL','Postgres','MongoDB','Oracle'].includes(val) ? "block":"none";
+  document.getElementById("csvField").style.display = val==="CSV"?"block":"none";
+  document.getElementById("jsonField").style.display = val==="JSON"?"block":"none";
+}
+toggleFields();
+
+function editConnection(id){
+  fetch(`/connections/${id}/edit/`).then(r=>r.json()).then(data=>{
+    if(!data.ok && data.message){alert(data.message);return;}
+    document.getElementById("editing-id").value=id;
+    document.getElementById("connection-name").value=data.name;
+    document.getElementById("connectorSelect").value=data.connector_type;
+    document.getElementById("connection-host").value=data.params.host||"";
+    document.getElementById("connection-port").value=data.params.port||"";
+    document.getElementById("connection-database").value=data.params.database||"";
+    document.getElementById("connection-url").value=data.params.url||"";
+    document.getElementById("connection-username").value=data.params.username||"";
+    document.getElementById("connection-password").value=data.params.password||"";
+    toggleFields();
+    document.getElementById("save-button").style.display="none";
+    document.getElementById("update-button").style.display="inline-block";
+  });
+}
+
+document.getElementById("update-button").addEventListener("click",()=>{
+  const id=document.getElementById("editing-id").value;
+  const form=new FormData(document.getElementById("connection-form"));
+  document.getElementById("loadingOverlay").style.display="flex";
+  fetch(`/connections/${id}/edit/`,{
+    method:"POST",
+    body:form,
+    headers:{"X-CSRFToken":"{{ csrf_token }}"}
+  }).then(r=>r.json()).then(data=>{
+    document.getElementById("loadingOverlay").style.display="none";
+    alert(data.message);
+    if(data.ok) location.reload();
+  });
+});
+
+function deleteConnection(id){
+  if(confirm("Delete this connection?")){
+    fetch(`/connections/${id}/delete/`,{
+      method:"POST",
+      headers:{"X-CSRFToken":"{{ csrf_token }}"}
+    }).then(r=>r.json()).then(data=>{
+      if(data.ok) location.reload();
+    });
+  }
+}
+
+document.getElementById("clear-button").addEventListener("click",()=>{
+  document.getElementById("connection-form").reset();
+  document.getElementById("editing-id").value="";
+  document.getElementById("save-button").style.display="inline-block";
+  document.getElementById("update-button").style.display="none";
+  toggleFields();
+});
+</script>
+{% endblock %}

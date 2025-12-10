@@ -1,0 +1,295 @@
+{% extends 'base.html' %}
+{% block content %}
+<h3>Source ↔ Destination</h3>
+
+<style>
+  /* Subtle highlight while dragging */
+  #destDrop.bg-info-subtle { transition: background-color .2s ease; }
+  /* Full-page overlay loader */
+  #busyOverlay {
+    position: fixed; inset: 0; background: rgba(255,255,255,.7);
+    display: none; align-items: center; justify-content: center; z-index: 2000;
+  }
+</style>
+
+<div class="card card-body shadow-sm">
+  <div class="row g-4">
+    <!-- SOURCE -->
+    <div class="col-md-6">
+      <label class="form-label">Source Connection</label>
+      <div class="input-group">
+        <select id="sourceSelect" class="form-select" aria-label="Source" onchange="onSourceChange()">
+          <option value="">-- Select --</option>
+          {% for c in sources %}
+          <option value="{{ c.id }}" data-type="{{ c.connector_type }}">{{ c.name }} ({{ c.connector_type }})</option>
+          {% endfor %}
+        </select>
+        <button id="sourceCsvBtn" class="btn btn-outline-primary" type="button" onclick="chooseSourceFile('csv')">
+          <i class="fas fa-file-csv me-1"></i> CSV
+        </button>
+        <button id="sourceJsonBtn" class="btn btn-outline-warning" type="button" onclick="chooseSourceFile('json')">
+          <i class="fas fa-file-code me-1"></i> JSON
+        </button>
+      </div>
+
+      <!-- Loader under source -->
+      <div id="sourceLoader" class="text-center mt-3 d-none">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="small mb-0">Loading tables…</p>
+      </div>
+
+      <!-- Source tables list -->
+      <ul id="sourceTables" class="list-group mt-3" style="min-height: 200px;">
+        <li class="list-group-item text-muted">Choose a source or upload a file</li>
+      </ul>
+
+      <!-- Hidden file input (source uploads) -->
+      <input type="file" id="sourceFileInput" class="d-none" />
+    </div>
+
+    <!-- DESTINATION -->
+    <div class="col-md-6">
+      <label class="form-label">Destination Connection</label>
+      <div class="input-group">
+        <select id="destSelect" class="form-select" aria-label="Destination" onchange="onDestChange()">
+          <option value="">-- Select --</option>
+          {% for c in dests %}
+          <option value="{{ c.id }}" data-type="{{ c.connector_type }}">{{ c.name }} ({{ c.connector_type }})</option>
+          {% endfor %}
+        </select>
+        <button id="destCsvBtn" class="btn btn-outline-success" type="button" onclick="downloadFile('csv')">
+          <i class="fas fa-download me-1"></i> CSV
+        </button>
+        <button id="destJsonBtn" class="btn btn-outline-dark" type="button" onclick="downloadFile('json')">
+          <i class="fas fa-download me-1"></i> JSON
+        </button>
+      </div>
+
+      <!-- Destination drop zone -->
+      <div id="destDrop" class="border rounded mt-3 p-3 text-center bg-light" style="min-height: 200px;">
+        <p class="text-muted mb-0">Drag a table here</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run transfer -->
+  <button id="runBtn" class="btn btn-primary mt-4 w-100" type="button" onclick="runTransfer()">
+    <i class="fas fa-exchange-alt me-2"></i>Run Transfer
+  </button>
+</div>
+
+<!-- Toast -->
+<div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1100;">
+  <div id="toastMsg" class="toast align-items-center text-white border-0" role="alert" aria-live="assertive" aria-atomic="true">
+    <div class="d-flex">
+      <div class="toast-body" id="toastText"></div>
+      <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Busy overlay (3s animation) -->
+<div id="busyOverlay">
+  <div class="text-center">
+    <div class="spinner-border" role="status" style="width: 3rem; height: 3rem;"></div>
+    <div class="mt-3 fw-semibold">Working…</div>
+  </div>
+</div>
+
+<script>
+  // ===== Helpers =====
+  const csrftoken = document.cookie.split("; ").find(r => r.startsWith("csrftoken="))?.split("=")[1];
+
+  function showToast(msg, ok=true) {
+    const toastEl = document.getElementById("toastMsg");
+    const textEl = document.getElementById("toastText");
+    textEl.innerHTML = ok
+      ? `<i class="fas fa-check-circle me-2"></i>${msg}`
+      : `<i class="fas fa-times-circle me-2"></i>${msg}`;
+    toastEl.className = "toast align-items-center border-0 text-white " + (ok ? "bg-success" : "bg-danger");
+    new bootstrap.Toast(toastEl).show();
+  }
+
+  function setBusy(on=true) {
+    const el = document.getElementById("busyOverlay");
+    el.style.display = on ? "flex" : "none";
+  }
+
+  // ===== SOURCE =====
+  function onSourceChange() {
+    const select = document.getElementById("sourceSelect");
+    const csvBtn  = document.getElementById("sourceCsvBtn");
+    const jsonBtn = document.getElementById("sourceJsonBtn");
+    const ul = document.getElementById("sourceTables");
+    const loader = document.getElementById("sourceLoader");
+
+    const nothingSelected = !select.value;
+    csvBtn.disabled  = !nothingSelected;
+    jsonBtn.disabled = !nothingSelected;
+
+    ul.innerHTML = "";
+
+    if (nothingSelected) {
+      ul.innerHTML = `<li class="list-group-item text-muted">Upload a local CSV / JSON file</li>`;
+      return;
+    }
+
+    loader.classList.remove("d-none");
+    fetch(`/api/connection/${select.value}/tables/`)
+      .then(r => r.json())
+      .then(data => {
+        loader.classList.add("d-none");
+        if (!data.ok) {
+          ul.innerHTML = `<li class="list-group-item text-danger">${data.message}</li>`;
+          return;
+        }
+        ul.innerHTML = "";
+        data.tables.forEach(tbl => {
+          const li = document.createElement("li");
+          li.className = "list-group-item draggable";
+          li.textContent = tbl;
+          li.draggable = true;
+          li.ondragstart = (e) => e.dataTransfer.setData("text/plain", tbl);
+          ul.appendChild(li);
+        });
+      })
+      .catch(err => {
+        loader.classList.add("d-none");
+        ul.innerHTML = `<li class="list-group-item text-danger">Error: ${err}</li>`;
+      });
+  }
+
+  function chooseSourceFile(type) {
+    const fileInput = document.getElementById("sourceFileInput");
+    fileInput.accept = (type === "csv" ? ".csv" : ".json");
+    fileInput.value = "";
+    fileInput.click();
+    fileInput.onchange = () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("type", type);
+
+      setBusy(true);
+      fetch("/api/upload_file/", {
+        method: "POST",
+        headers: { "X-CSRFToken": csrftoken },
+        body: formData
+      })
+      .then(r => r.json())
+      .then(data => {
+        showToast(data.ok ? `Uploaded ${type.toUpperCase()} and inserted ${data.rows} row(s)` : data.message, !!data.ok);
+      })
+      .catch(err => showToast("Upload failed: " + err, false))
+      .finally(() => setTimeout(() => setBusy(false), 3000));
+    };
+  }
+
+  // ===== DESTINATION =====
+  function onDestChange() {
+    const select = document.getElementById("destSelect");
+    const csvBtn  = document.getElementById("destCsvBtn");
+    const jsonBtn = document.getElementById("destJsonBtn");
+    const nothingSelected = !select.value;
+    csvBtn.disabled  = !nothingSelected;
+    jsonBtn.disabled = !nothingSelected;
+
+    if (!nothingSelected) {
+      setBusy(true);
+      fetch("/test-connection/", {
+        method: "POST",
+        headers: { "X-CSRFToken": csrftoken },
+        body: new URLSearchParams({ connector_type: select.options[select.selectedIndex].dataset.type })
+      })
+      .then(r => r.json())
+      .then(data => showToast(data.message, data.ok))
+      .catch(err => showToast("Dest connect error: " + err, false))
+      .finally(() => setBusy(false));
+    }
+  }
+
+  function downloadFile(type) {
+    setBusy(true);
+    fetch(`/api/export_file/?type=${type}`, { headers: { "X-CSRFToken": csrftoken } })
+      .then(r => {
+        if (!r.ok) throw new Error("Download failed");
+        return r.blob();
+      })
+      .then(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `export.${type}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`${type.toUpperCase()} downloaded`);
+      })
+      .catch(err => showToast(err.message || String(err), false))
+      .finally(() => setTimeout(() => setBusy(false), 3000));
+  }
+
+  // ===== DRAG & DROP =====
+  const destDrop = document.getElementById("destDrop");
+  destDrop.ondragover = (e) => { e.preventDefault(); destDrop.classList.add("bg-info-subtle"); };
+  destDrop.ondragleave = () => destDrop.classList.remove("bg-info-subtle");
+  destDrop.ondrop = (e) => {
+    e.preventDefault(); destDrop.classList.remove("bg-info-subtle");
+    const table = e.dataTransfer.getData("text/plain");
+    if (!table) return;
+    destDrop.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "m-0 p-2 border rounded bg-white";
+    p.innerHTML = `<i class="fas fa-table me-2"></i>${table}`;
+    destDrop.appendChild(p);
+    destDrop.dataset.table = table;
+  };
+
+  // ===== RUN TRANSFER =====
+  function runTransfer() {
+    const sourceId = document.getElementById("sourceSelect").value;
+    const destId = document.getElementById("destSelect").value;
+    const tableEl = document.querySelector("#destDrop p");
+
+    if (!sourceId || !destId || !tableEl) {
+      showToast("Please select source, destination and table", false);
+      return;
+    }
+
+    const table = tableEl.innerText.trim();
+    const sourceName = document.querySelector(`#sourceSelect option:checked`).textContent;
+    const destName   = document.querySelector(`#destSelect option:checked`).textContent;
+
+    if (!confirm(`Confirm Transfer:\n\nSource: ${sourceName}\nTable: ${table}\nDestination: ${destName}`)) {
+      return;
+    }
+
+    fetch("/api/transfer/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrftoken,
+      },
+      body: JSON.stringify({ sourceId, destId, table }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.ok) {
+          showToast(data.message, true);
+        } else {
+          showToast("Error: " + data.message, false);
+        }
+      })
+      .catch((err) => {
+        showToast("Error: " + err, false);
+      });
+  }
+
+  // ===== Init =====
+  onSourceChange();
+  onDestChange();
+</script>
+{% endblock %}

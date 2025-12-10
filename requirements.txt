@@ -1,0 +1,9 @@
+Django>=5.0,<6.0
+# Coming next steps:
+# psycopg2-binary  # Postgres
+# pymongo          # MongoDB
+# pyodbc           # MS SQL Server (needs drivers)
+# snowflake-connector-python
+# boto3            # S3
+# google-cloud-bigquery
+# sqlalchemy       # optional common layer
